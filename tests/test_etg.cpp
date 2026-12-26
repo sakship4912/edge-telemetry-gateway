@@ -29,19 +29,25 @@ std::vector<Frame> parse(Parser& p, const Bytes& in) {
     return out;
 }
 
-void send_to(std::uint16_t port, const Bytes& data) {
+Fd connect_to(std::uint16_t port) {
     Fd fd(socket(AF_INET, SOCK_STREAM, 0));
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(port);
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    ASSERT_EQ(connect(fd.get(), reinterpret_cast<sockaddr*>(&addr), sizeof addr), 0);
+    EXPECT_EQ(connect(fd.get(), reinterpret_cast<sockaddr*>(&addr), sizeof addr), 0);
+    return fd;
+}
+
+void send_all(const Fd& fd, const Bytes& data) {
     for (std::size_t sent = 0; sent < data.size();) {
         const ssize_t n = send(fd.get(), data.data() + sent, data.size() - sent, MSG_NOSIGNAL);
         ASSERT_GT(n, 0);
         sent += static_cast<std::size_t>(n);
     }
 }
+
+void send_to(std::uint16_t port, const Bytes& data) { send_all(connect_to(port), data); }
 
 bool wait_for_frames(const Gateway& g, std::uint64_t want) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
@@ -243,6 +249,30 @@ TEST(GatewayTest, BadClientDoesNotAffectGoodClient) {
     ASSERT_TRUE(wait_for_frames(g, 1));
     g.stop();
     EXPECT_EQ(g.snapshot().at(5).frames, 1u);
+}
+
+TEST(GatewayTest, ClosesSilentClient) {
+    Gateway g({0, 1, 16, std::chrono::milliseconds(100)});
+    g.start();
+    const Fd client = connect_to(g.port());
+    const timeval limit{5, 0};
+    setsockopt(client.get(), SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof limit);
+    char byte;
+    EXPECT_EQ(recv(client.get(), &byte, 1, 0), 0);  // 0 means the gateway hung up
+    g.stop();
+    EXPECT_EQ(g.idle_closed(), 1u);
+}
+
+TEST(GatewayTest, HeartbeatsKeepClientConnected) {
+    Gateway g({0, 1, 16, std::chrono::milliseconds(500)});
+    g.start();
+    const Fd client = connect_to(g.port());
+    for (std::uint16_t i = 0; i < 15; ++i) {  // 750 ms in total, longer than the timeout
+        send_all(client, encode(make_heartbeat(1, i)));
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    EXPECT_TRUE(wait_for_frames(g, 15));
+    EXPECT_EQ(g.idle_closed(), 0u);
 }
 
 TEST(GatewayTest, StopIsSafeToCallTwice) {

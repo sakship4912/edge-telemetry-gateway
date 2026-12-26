@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -35,6 +36,7 @@ struct Config {
     std::uint16_t port = 9000;  // 0 lets the kernel choose a free port
     std::size_t workers = 2;
     std::size_t queue_capacity = 1024;
+    std::chrono::milliseconds idle_timeout{30000};  // 0 keeps silent clients forever
 };
 
 // One epoll thread reads every socket and parses frames. Frames are then
@@ -51,11 +53,15 @@ public:
     std::map<std::uint16_t, DeviceStats> snapshot() const;
     std::uint64_t frames() const { return frames_; }
     std::uint64_t crc_errors() const { return crc_errors_; }
+    std::uint64_t idle_closed() const { return idle_closed_; }
 
 private:
+    using Clock = std::chrono::steady_clock;
+
     struct Connection {
         Fd fd;
         Parser parser;
+        Clock::time_point last_data;
     };
     struct Worker {
         explicit Worker(std::size_t capacity) : queue(capacity) {}
@@ -68,7 +74,9 @@ private:
     void io_loop();
     void accept_all();
     void read_some(int fd);
+    void close_idle();
 
+    const std::chrono::milliseconds idle_timeout_;
     Fd listener_;
     Fd epoll_;
     Fd wake_;
@@ -78,6 +86,7 @@ private:
     std::thread io_;
     std::atomic<std::uint64_t> frames_{0};
     std::atomic<std::uint64_t> crc_errors_{0};
+    std::atomic<std::uint64_t> idle_closed_{0};
 };
 
 }  // namespace etg

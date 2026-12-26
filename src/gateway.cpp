@@ -7,6 +7,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <stdexcept>
@@ -39,9 +40,11 @@ Fd& Fd::operator=(Fd&& other) noexcept {
     return *this;
 }
 
-Gateway::Gateway(Config config) {
+Gateway::Gateway(Config config) : idle_timeout_(config.idle_timeout) {
     if (config.workers == 0 || config.queue_capacity == 0)
         throw std::invalid_argument("workers and queue_capacity must be positive");
+    if (config.idle_timeout.count() < 0)
+        throw std::invalid_argument("idle_timeout must not be negative");
 
     listener_ = Fd(check(socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0), "socket"));
     const int on = 1;
@@ -90,9 +93,16 @@ void Gateway::stop() {
 }
 
 void Gateway::io_loop() {
+    // Check for idle clients a few times per timeout, but at most once a second.
+    const bool check_idle = idle_timeout_.count() > 0;
+    const auto interval = std::clamp(idle_timeout_ / 4, std::chrono::milliseconds(1),
+                                     std::chrono::milliseconds(1000));
+    const int wait_ms = check_idle ? static_cast<int>(interval.count()) : -1;
+    auto next_check = Clock::now() + interval;
+
     std::array<epoll_event, 64> events{};
     for (;;) {
-        const int n = epoll_wait(epoll_.get(), events.data(), static_cast<int>(events.size()), -1);
+        const int n = epoll_wait(epoll_.get(), events.data(), static_cast<int>(events.size()), wait_ms);
         if (n < 0) {
             if (errno == EINTR) continue;
             check(n, "epoll_wait");
@@ -102,6 +112,10 @@ void Gateway::io_loop() {
             if (fd == wake_.get()) return;
             if (fd == listener_.get()) accept_all();
             else read_some(fd);
+        }
+        if (check_idle && Clock::now() >= next_check) {
+            close_idle();
+            next_check = Clock::now() + interval;
         }
     }
 }
@@ -115,7 +129,7 @@ void Gateway::accept_all() {
         }
         Fd fd(raw);
         watch(epoll_.get(), raw);
-        connections_.insert_or_assign(raw, Connection{std::move(fd), Parser{}});
+        connections_.insert_or_assign(raw, Connection{std::move(fd), Parser{}, Clock::now()});
     }
 }
 
@@ -133,6 +147,7 @@ void Gateway::read_some(int fd) {
         return;
     }
 
+    it->second.last_data = Clock::now();
     Parser& parser = it->second.parser;
     const std::uint64_t errors_before = parser.crc_errors();
     parser.feed(buf.data(), static_cast<std::size_t>(n), [this](const Frame& frame) {
@@ -140,6 +155,25 @@ void Gateway::read_some(int fd) {
         ++frames_;
     });
     crc_errors_ += parser.crc_errors() - errors_before;
+}
+
+void Gateway::close_idle() {
+    const auto now = Clock::now();
+    for (auto it = connections_.begin(); it != connections_.end();) {
+        bool idle = now - it->second.last_data >= idle_timeout_;
+        if (idle) {
+            // A full queue may have kept us from reading. If data is waiting,
+            // the client is not idle.
+            std::uint8_t byte;
+            idle = recv(it->first, &byte, 1, MSG_PEEK) < 0;
+        }
+        if (idle) {
+            it = connections_.erase(it);
+            ++idle_closed_;
+        } else {
+            ++it;
+        }
+    }
 }
 
 std::map<std::uint16_t, DeviceStats> Gateway::snapshot() const {
