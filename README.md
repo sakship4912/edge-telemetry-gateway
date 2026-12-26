@@ -14,6 +14,9 @@ sensor_sim (C) --TCP--> epoll thread --> parser --> bounded queue --> worker -->
 - **Frame format:** `0xAA 0x55 | len | type | device | seq | payload | CRC-16`, big-endian.
 - **Parser:** uses one fixed 42-byte buffer and no heap. After damaged data it drops one byte at a time until it finds the next valid frame.
 - **Ordering:** all frames from one device go to the same worker, so sequence gaps can be counted reliably.
+- **Heartbeats:** devices send a small "still alive" frame after every 1,000 readings. It uses the same sequence numbers but is counted separately.
+- **Alerts:** readings above 28.0 degrees are counted for each device.
+- **Silent clients:** a connection that sends nothing for 30 seconds is closed. `Config::idle_timeout` changes this.
 - **Overload:** queues have a fixed size. When one fills up, the gateway stops reading and TCP slows the senders down.
 
 ## Build and test
@@ -37,11 +40,20 @@ cmake -B build-tsan -DSANITIZE=thread && cmake --build build-tsan -j && ctest --
 
 ```sh
 ./build/gateway 9000                      # terminal 1
-./build/sensor_sim 9000 1 100000          # terminal 2: device 1, 100,000 frames
-./build/sensor_sim 9000 2 100000 1000     # device 2, damages every 1,000th frame
+./build/sensor_sim 9000 1 100000          # terminal 2: device 1, 100,000 readings
+./build/sensor_sim 9000 2 100000 1000     # device 2, damages every 1,000th reading
 ```
 
-Press Ctrl+C in terminal 1 to print the statistics. Device 2 shows 100 CRC errors but 99 lost frames, because its very last frame is damaged and no later frame reveals the gap.
+Press Ctrl+C in terminal 1 to print the statistics:
+
+```
+  device     frames     lost     late    beats   alerts        min       mean        max
+       1     100100        0        0      100    19000     20.000     24.950     29.900
+       2     100000      100        0      100    18900     20.000     24.945     29.900
+frames 200100, crc errors 100, idle clients closed 0
+```
+
+Device 2 lost exactly the 100 readings that were damaged. Each device also sent 100 heartbeats.
 
 ## Limits
 
@@ -49,3 +61,4 @@ Press Ctrl+C in terminal 1 to print the statistics. Device 2 shows 100 CRC error
 - Data still in the network buffers when the gateway stops is not read.
 - A full queue pauses reading for every device, not only the busy one.
 - Statistics are kept in memory only.
+- The alert limit is the same for every device.
