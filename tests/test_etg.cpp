@@ -158,6 +158,13 @@ TEST(DeviceStatsTest, TracksMinMeanMax) {
     EXPECT_DOUBLE_EQ(s.mean(), 2.0);
 }
 
+TEST(DeviceStatsTest, CountsReadingsAboveLimitOnly) {
+    DeviceStats s;
+    std::uint16_t seq = 0;
+    for (const int v : {27999, 28000, 28001}) s.add(make_reading(1, seq++, {1, v}));
+    EXPECT_EQ(s.alerts, 1u);
+}
+
 TEST(BoundedQueueTest, PushWaitsWhileFull) {
     BoundedQueue<int> q(1);
     ASSERT_TRUE(q.push(1));

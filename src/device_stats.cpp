@@ -23,6 +23,7 @@ void DeviceStats::add(const Frame& f) {
         max_milli = readings ? std::max(max_milli, r->milli) : r->milli;
         sum_milli += r->milli;
         ++readings;
+        if (r->milli > kAlertLimitMilli) ++alerts;
     }
 }
 

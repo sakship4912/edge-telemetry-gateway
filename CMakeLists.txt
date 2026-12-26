@@ -29,6 +29,9 @@ set_target_properties(sensor_sim PROPERTIES C_STANDARD 11)
 target_compile_options(sensor_sim PRIVATE -Wall -Wextra -Wpedantic -Werror)
 
 include(FetchContent)
+if(POLICY CMP0135)
+  cmake_policy(SET CMP0135 NEW)
+endif()
 FetchContent_Declare(googletest
   URL https://github.com/google/googletest/archive/refs/tags/v1.15.2.tar.gz)
 set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
