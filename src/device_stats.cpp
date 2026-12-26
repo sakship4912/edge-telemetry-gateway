@@ -18,6 +18,8 @@ void DeviceStats::add(const Frame& f) {
         }
     }
 
+    if (f.type == kTypeHeartbeat) ++heartbeats;
+
     if (const auto r = decode_reading(f)) {
         min_milli = readings ? std::min(min_milli, r->milli) : r->milli;
         max_milli = readings ? std::max(max_milli, r->milli) : r->milli;

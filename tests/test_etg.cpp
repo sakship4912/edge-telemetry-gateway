@@ -165,6 +165,25 @@ TEST(DeviceStatsTest, CountsReadingsAboveLimitOnly) {
     EXPECT_EQ(s.alerts, 1u);
 }
 
+TEST(DeviceStatsTest, HeartbeatsUseSequenceButAreNotReadings) {
+    DeviceStats s;
+    s.add(make_reading(1, 0, {1, 5000}));
+    s.add(make_heartbeat(1, 1));
+    s.add(make_reading(1, 2, {1, 7000}));
+    EXPECT_EQ(s.heartbeats, 1u);
+    EXPECT_EQ(s.readings, 2u);
+    EXPECT_EQ(s.lost, 0u);
+    EXPECT_DOUBLE_EQ(s.mean(), 6.0);
+}
+
+TEST(ParserTest, ParsesHeartbeat) {
+    Parser p;
+    const auto got = parse(p, encode(make_heartbeat(9, 3)));
+    ASSERT_EQ(got.size(), 1u);
+    EXPECT_EQ(got[0].type, kTypeHeartbeat);
+    EXPECT_FALSE(decode_reading(got[0]));
+}
+
 TEST(BoundedQueueTest, PushWaitsWhileFull) {
     BoundedQueue<int> q(1);
     ASSERT_TRUE(q.push(1));

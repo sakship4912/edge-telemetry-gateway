@@ -21,6 +21,7 @@ constexpr std::size_t kMaxPayload = 32;
 constexpr std::size_t kMaxFrame = kHeaderSize + kMaxPayload + kCrcSize;
 
 constexpr std::uint8_t kTypeReading = 0x01;
+constexpr std::uint8_t kTypeHeartbeat = 0x02;  // no payload, means "still alive"
 
 struct Frame {
     std::uint8_t type = 0;
@@ -40,6 +41,7 @@ std::uint16_t crc16(const std::uint8_t* data, std::size_t size);
 
 std::vector<std::uint8_t> encode(const Frame& frame);
 Frame make_reading(std::uint16_t device, std::uint16_t seq, Reading reading);
+Frame make_heartbeat(std::uint16_t device, std::uint16_t seq);
 std::optional<Reading> decode_reading(const Frame& frame);
 
 }  // namespace etg

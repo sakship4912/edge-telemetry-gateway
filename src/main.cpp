@@ -34,13 +34,14 @@ int main(int argc, char** argv) {
         sigwait(&signals, &signal);
         gateway.stop();
 
-        std::printf("%8s %10s %8s %8s %8s %10s %10s %10s\n", "device", "frames", "lost",
-                    "late", "alerts", "min", "mean", "max");
+        std::printf("%8s %10s %8s %8s %8s %8s %10s %10s %10s\n", "device", "frames", "lost",
+                    "late", "beats", "alerts", "min", "mean", "max");
         for (const auto& [id, s] : gateway.snapshot())
-            std::printf("%8u %10llu %8llu %8llu %8llu %10.3f %10.3f %10.3f\n", id,
+            std::printf("%8u %10llu %8llu %8llu %8llu %8llu %10.3f %10.3f %10.3f\n", id,
                         static_cast<unsigned long long>(s.frames),
                         static_cast<unsigned long long>(s.lost),
                         static_cast<unsigned long long>(s.reordered),
+                        static_cast<unsigned long long>(s.heartbeats),
                         static_cast<unsigned long long>(s.alerts), s.min_milli / 1000.0,
                         s.mean(), s.max_milli / 1000.0);
         std::printf("frames %llu, crc errors %llu\n",

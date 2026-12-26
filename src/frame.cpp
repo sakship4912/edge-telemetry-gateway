@@ -43,6 +43,14 @@ Frame make_reading(std::uint16_t device, std::uint16_t seq, Reading r) {
     return f;
 }
 
+Frame make_heartbeat(std::uint16_t device, std::uint16_t seq) {
+    Frame f;
+    f.type = kTypeHeartbeat;
+    f.device = device;
+    f.seq = seq;
+    return f;
+}
+
 std::optional<Reading> decode_reading(const Frame& f) {
     if (f.type != kTypeReading || f.len != 5) return std::nullopt;
     std::uint32_t v = 0;

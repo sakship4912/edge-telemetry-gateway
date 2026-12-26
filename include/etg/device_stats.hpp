@@ -15,6 +15,7 @@ struct DeviceStats {
     std::uint64_t frames = 0;
     std::uint64_t lost = 0;       // gaps in the sequence number
     std::uint64_t reordered = 0;  // duplicates and late frames
+    std::uint64_t heartbeats = 0;
     std::uint64_t readings = 0;
     std::uint64_t alerts = 0;  // readings above kAlertLimitMilli
     std::int32_t min_milli = 0;
