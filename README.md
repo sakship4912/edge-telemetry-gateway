@@ -62,3 +62,5 @@ Device 2 lost exactly the 100 readings that were damaged. Each device also sent 
 - A full queue pauses reading for every device, not only the busy one.
 - Statistics are kept in memory only.
 - The alert limit is the same for every device.
+
+
