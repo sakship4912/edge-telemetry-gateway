@@ -1,14 +1,18 @@
 # Edge Telemetry Gateway
 
-A Linux service in C++17 that collects readings from many devices over TCP, checks them, and keeps live statistics for each device. A small C11 program simulates the devices.
+A Linux service in C++17 that collects readings from many devices over TCP, checks them, and keeps live statistics for each device. The readings come from a small C11 simulator or from bare-metal C firmware running on an emulated Arm Cortex-M3 board.
 
-There is no real hardware here: the devices are simulated and the gateway listens on localhost only.
+There is no real hardware here: the board runs in QEMU, its temperature values are generated, and the gateway listens on localhost only.
+
+The requirements, design and test plan are in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## How it works
 
 ```
-sensor_sim (C) --TCP--> epoll thread --> parser --> bounded queue --> worker --> device stats
-                                                    (one per worker, chosen by device ID)
+firmware on QEMU --UART over TCP--+
+                                  v
+sensor_sim (C) ------TCP------> epoll thread --> parser --> bounded queue --> worker --> device stats
+                                                          (one per worker, chosen by device ID)
 ```
 
 - **Frame format:** `0xAA 0x55 | len | type | device | seq | payload | CRC-16`, big-endian.
@@ -55,12 +59,28 @@ frames 200100, crc errors 100, idle clients closed 0
 
 Device 2 lost exactly the 100 readings that were damaged. Each device also sent 100 heartbeats.
 
+## Firmware
+
+`firmware/` runs on the Arm MPS2 AN385 board (Cortex-M3, 25 MHz) with no operating system and no heap. The build is about 0.7 KB of flash and 0.3 KB of RAM, plus the stack.
+
+- `startup.c` and `mps2_an385.ld`: vector table, reset code and memory layout.
+- `main.c`: a 1 ms timer interrupt, an interrupt-driven UART and a watchdog that restarts a stuck board.
+- `telemetry.c`: frame building and the byte queue. It is also compiled for Linux, where the unit tests check it against the gateway's parser.
+
+```sh
+sudo apt-get install gcc-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm
+firmware/test_e2e.sh      # needs build/gateway; takes about 15 seconds
+```
+
+The script runs the board against the gateway, expects 505 frames with none lost, then hangs the firmware on purpose and checks that the watchdog resets the board.
+
 ## Limits
+
+- The firmware has only run in QEMU, which does not copy real timing, power use or electrical faults.
 
 - No authentication or encryption, which is why it only listens on localhost.
 - Data still in the network buffers when the gateway stops is not read.
 - A full queue pauses reading for every device, not only the busy one.
 - Statistics are kept in memory only.
 - The alert limit is the same for every device.
-
 

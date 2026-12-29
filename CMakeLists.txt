@@ -28,6 +28,12 @@ add_executable(sensor_sim device/sensor_sim.c)
 set_target_properties(sensor_sim PROPERTIES C_STANDARD 11)
 target_compile_options(sensor_sim PRIVATE -Wall -Wextra -Wpedantic -Werror)
 
+# The firmware's hardware-independent code, built for Linux so it can be tested.
+add_library(fw_core firmware/telemetry.c)
+set_target_properties(fw_core PROPERTIES C_STANDARD 11)
+target_include_directories(fw_core PUBLIC firmware)
+target_compile_options(fw_core PRIVATE -Wall -Wextra -Wpedantic -Werror)
+
 include(FetchContent)
 if(POLICY CMP0135)
   cmake_policy(SET CMP0135 NEW)
@@ -39,6 +45,6 @@ FetchContent_MakeAvailable(googletest)
 
 enable_testing()
 include(GoogleTest)
-add_executable(etg_tests tests/test_etg.cpp)
-target_link_libraries(etg_tests PRIVATE etg GTest::gtest_main)
+add_executable(etg_tests tests/test_etg.cpp tests/test_firmware.cpp)
+target_link_libraries(etg_tests PRIVATE etg fw_core GTest::gtest_main)
 gtest_discover_tests(etg_tests)
